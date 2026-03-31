@@ -1,0 +1,16 @@
+{
+  "name": "mini-core-front",
+  "description": "Deploy do front-end Angular no Heroku",
+  "env": {
+    "API_BASE_URL": {
+      "description": "URL base da API consumida pelo front-end.",
+      "value": "https://seu-backend.herokuapp.com/api"
+    },
+    "SUPABASE_URL": {
+      "description": "URL do projeto Supabase usada no login/autenticacao."
+    },
+    "SUPABASE_ANON_KEY": {
+      "description": "Chave anon publica do Supabase usada pelo front-end."
+    }
+  }
+}

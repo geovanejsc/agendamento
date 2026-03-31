@@ -1,0 +1,345 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["public"]
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+
+  @@schema("public")
+}
+
+enum TenantStatus {
+  ACTIVE
+  INACTIVE
+
+  @@schema("public")
+}
+
+enum TenantDocumentType {
+  CPF
+  CNPJ
+
+  @@schema("public")
+}
+
+enum PlanInterval {
+  TRIAL
+  MONTHLY
+  YEARLY
+
+  @@schema("public")
+}
+
+enum TenantSubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  EXPIRED
+
+  @@schema("public")
+}
+
+enum ServiceStatus {
+  ACTIVE
+  INACTIVE
+
+  @@schema("public")
+}
+
+enum ProfessionalStatus {
+  ACTIVE
+  INACTIVE
+
+  @@schema("public")
+}
+
+enum Weekday {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+
+  @@schema("public")
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELED
+  NO_SHOW
+
+  @@schema("public")
+}
+
+enum ScheduleBlockType {
+  VACATION
+  DAY_OFF
+  TRAINING
+  LUNCH
+  MEETING
+
+  @@schema("public")
+}
+
+model User {
+  id          String             @id @db.Uuid
+  email       String             @unique
+  name        String
+  phone       String?
+  status      UserStatus         @default(ACTIVE)
+  memberships TenantMembership[]
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@map("users")
+  @@schema("public")
+}
+
+model Tenant {
+  id               String               @id @default(uuid()) @db.Uuid
+  name             String
+  document         String               @unique
+  documentType     TenantDocumentType
+  phone            String
+  stripeCustomerId String?              @unique
+  address          String?
+  city             String?
+  state            String?
+  zipcode          String?
+  country          String?
+  status           TenantStatus         @default(ACTIVE)
+  memberships      TenantMembership[]
+  subscriptions    TenantSubscription[]
+  services         TenantService[]
+  professionals    TenantProfessional[]
+  customers        TenantCustomer[]
+  appointments     TenantAppointment[]
+  scheduleBlocks   TenantScheduleBlock[]
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@map("tenants")
+  @@schema("public")
+}
+
+model Role {
+  id           String             @id @default(uuid()) @db.Uuid
+  code         String             @unique
+  name         String
+  description  String?
+  isSystem     Boolean            @default(true)
+  isAssignable Boolean            @default(true)
+  memberships  TenantMembership[]
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@map("roles")
+  @@schema("public")
+}
+
+model TenantMembership {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  userId    String   @db.Uuid
+  roleCode  String   @default("ADMIN")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleCode], references: [code])
+
+  @@unique([tenantId, userId])
+  @@index([roleCode])
+  @@map("tenant_memberships")
+  @@schema("public")
+}
+
+model Plan {
+  id            String               @id @default(uuid()) @db.Uuid
+  code          String               @unique
+  name          String
+  description   String?
+  priceInCents  Int                  @default(0)
+  currency      String               @default("BRL")
+  interval      PlanInterval         @default(MONTHLY)
+  stripePriceId String?              @unique
+  isActive      Boolean              @default(true)
+  subscriptions TenantSubscription[]
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  @@map("plans")
+  @@schema("public")
+}
+
+model TenantSubscription {
+  id                     String                   @id @default(uuid()) @db.Uuid
+  tenantId               String                   @db.Uuid
+  planId                 String                   @db.Uuid
+  externalSubscriptionId String?                  @unique
+  status                 TenantSubscriptionStatus
+  startedAt              DateTime
+  trialEndsAt            DateTime?
+  currentPeriodStartsAt  DateTime?
+  currentPeriodEndsAt    DateTime?
+  canceledAt             DateTime?
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+  tenant                 Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan                   Plan                     @relation(fields: [planId], references: [id])
+
+  @@index([tenantId, createdAt])
+  @@map("tenant_subscriptions")
+  @@schema("public")
+}
+
+model BillingWebhookEvent {
+  id          String   @id
+  type        String
+  processedAt DateTime @default(now())
+
+  @@map("billing_webhook_events")
+  @@schema("public")
+}
+
+model TenantService {
+  id                String        @id @default(uuid()) @db.Uuid
+  tenantId          String        @db.Uuid
+  name              String
+  durationInMinutes Int
+  priceInCents      Int
+  status            ServiceStatus @default(ACTIVE)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  tenant            Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  professionals     ProfessionalService[]
+  appointments      TenantAppointment[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, createdAt])
+  @@map("tenant_services")
+  @@schema("public")
+}
+
+model TenantProfessional {
+  id               String                @id @default(uuid()) @db.Uuid
+  tenantId         String                @db.Uuid
+  name             String
+  workDays         Weekday[]
+  workStartTime    String
+  workEndTime      String
+  breakStartTime   String?
+  breakEndTime     String?
+  status           ProfessionalStatus    @default(ACTIVE)
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+  tenant           Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  specialties      ProfessionalService[]
+  appointments     TenantAppointment[]
+  scheduleBlocks   ScheduleBlockProfessional[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, createdAt])
+  @@map("tenant_professionals")
+  @@schema("public")
+}
+
+model ProfessionalService {
+  professionalId String             @db.Uuid
+  serviceId      String             @db.Uuid
+  createdAt      DateTime           @default(now())
+  professional   TenantProfessional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  service        TenantService      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([professionalId, serviceId])
+  @@index([serviceId])
+  @@map("professional_services")
+  @@schema("public")
+}
+
+model TenantCustomer {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  phone     String
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  appointments TenantAppointment[]
+
+  @@unique([tenantId, phone])
+  @@index([tenantId, createdAt])
+  @@map("tenant_customers")
+  @@schema("public")
+}
+
+model TenantAppointment {
+  id              String             @id @default(uuid()) @db.Uuid
+  tenantId        String             @db.Uuid
+  customerId      String             @db.Uuid
+  serviceId       String             @db.Uuid
+  professionalId  String             @db.Uuid
+  appointmentDate String
+  startTime       String
+  endTime         String
+  status          AppointmentStatus  @default(PENDING)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer        TenantCustomer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  service         TenantService      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  professional    TenantProfessional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, appointmentDate, professionalId])
+  @@index([tenantId, appointmentDate, customerId])
+  @@map("tenant_appointments")
+  @@schema("public")
+}
+
+model TenantScheduleBlock {
+  id                     String                      @id @default(uuid()) @db.Uuid
+  tenantId               String                      @db.Uuid
+  blockType              ScheduleBlockType
+  appliesToAllProfessionals Boolean                  @default(false)
+  isRecurringWeekly      Boolean                     @default(false)
+  recurrenceDays         Weekday[]
+  startDate              String
+  endDate                String?
+  startTime              String?
+  endTime                String?
+  reason                 String?
+  createdAt              DateTime                    @default(now())
+  updatedAt              DateTime                    @updatedAt
+  tenant                 Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  professionals          ScheduleBlockProfessional[]
+
+  @@index([tenantId, startDate, endDate])
+  @@map("tenant_schedule_blocks")
+  @@schema("public")
+}
+
+model ScheduleBlockProfessional {
+  blockId        String             @db.Uuid
+  professionalId String             @db.Uuid
+  createdAt      DateTime           @default(now())
+  block          TenantScheduleBlock @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  professional   TenantProfessional @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@id([blockId, professionalId])
+  @@index([professionalId])
+  @@map("schedule_block_professionals")
+  @@schema("public")
+}

@@ -1,0 +1,1 @@
+ALTER TYPE "public"."TenantMembershipRole" ADD VALUE 'USER';
